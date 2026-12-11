@@ -216,6 +216,21 @@ public partial class MainWindow : Window
             }
         }
         preferred ??= fallback;
+
+        // The device the user last connected to wins, if it is still in the list.
+        string? lastMac = LoadLastDeviceMac();
+        if (lastMac != null)
+        {
+            foreach (var obj in DeviceCombo.Items)
+            {
+                if (obj is DeviceItem d && d.Mac.Equals(lastMac, StringComparison.OrdinalIgnoreCase))
+                {
+                    preferred = d;
+                    break;
+                }
+            }
+        }
+
         if (preferred != null)
         {
             DeviceCombo.SelectedItem = preferred;
@@ -231,6 +246,31 @@ public partial class MainWindow : Window
                 ? "Pick a device or type a MAC, then Connect"
                 : "No paired OnePlus Buds found — pair in Windows Bluetooth settings or paste MAC");
         }
+    }
+
+    // ── Last-used device (stored next to Loc's lang.txt) ──
+    private static readonly string LastDeviceFile = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "OnePlusBuds", "last_device.txt");
+
+    private static string? LoadLastDeviceMac()
+    {
+        try
+        {
+            if (!System.IO.File.Exists(LastDeviceFile)) return null;
+            var mac = System.IO.File.ReadAllText(LastDeviceFile).Trim();
+            return mac.Length > 0 ? mac : null;
+        }
+        catch { return null; }
+    }
+
+    private static void SaveLastDeviceMac(string mac)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(LastDeviceFile)!);
+            System.IO.File.WriteAllText(LastDeviceFile, mac);
+        }
+        catch { /* not critical */ }
     }
 
     private void OnDeviceSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -249,7 +289,10 @@ public partial class MainWindow : Window
 
     private void UpdateProfileForDevice(string? name)
     {
-        bool isPro3 = !string.IsNullOrEmpty(name) && (name.Contains("3 Pro", StringComparison.OrdinalIgnoreCase) || name.Contains("Pro 3", StringComparison.OrdinalIgnoreCase));
+        // "Buds Pro 3" / "Buds 3 Pro", but not "Nord Buds 3 Pro" (a different model).
+        var lower = (name ?? "").ToLowerInvariant();
+        bool isPro3 = lower.Contains("buds") && !lower.Contains("nord")
+                      && (lower.Contains("3 pro") || lower.Contains("pro 3"));
         ApplyDeviceProfile(isPro3);
     }
 
@@ -369,6 +412,7 @@ public partial class MainWindow : Window
             SetControlsEnabled(true);
             UpdateWornText();              // reflect any wear state captured during the init broadcast
             SetStatus("Connected to " + mac);
+            SaveLastDeviceMac(mac);
             _buds.RequestBattery();        // Immediate priority query!
             _buds.RequestFullState();      // ANC, EQ, BassWave, wear, custom EQ list, gestures
             StartBatteryTimer();           // battery isn't pushed, so we poll it gently
