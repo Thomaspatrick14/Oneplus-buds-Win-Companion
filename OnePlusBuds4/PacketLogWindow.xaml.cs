@@ -17,8 +17,14 @@ public partial class PacketLogWindow : Window
     public PacketLogWindow()
     {
         InitializeComponent();
+        if (Loc.Ru) Loc.Apply(this);
         SourceInitialized += (_, _) => MainWindow.EnableDarkMode(this);
         _logFilePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "packet_log.txt");
+    }
+
+    public void RefreshLocalization()
+    {
+        PacketCountText.Text = $"{Loc.T("Packets")}: {_packetCount}";
     }
 
     private void OnTitleBarDrag(object sender, MouseButtonEventArgs e)
@@ -50,7 +56,7 @@ public partial class PacketLogWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             _packetCount++;
-            PacketCountText.Text = $"Packets: {_packetCount}";
+            PacketCountText.Text = $"{Loc.T("Packets")}: {_packetCount}";
 
             string time = DateTime.Now.ToString("HH:mm:ss.fff");
             string dir = incoming ? "[RECV]" : "[SEND]";
@@ -98,13 +104,13 @@ public partial class PacketLogWindow : Window
         try
         {
             System.Windows.Clipboard.SetText(LogBox.Text);
-            CopyBtn.Content = "✓ Copied!";
+            CopyBtn.Content = Loc.T("✓ Copied!");
             await Task.Delay(1500);
-            CopyBtn.Content = "📋 Copy All";
+            CopyBtn.Content = Loc.T("📋 Copy All");
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show($"Failed to copy to clipboard: {ex.Message}", "Clipboard", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show($"{Loc.T("Failed to copy to clipboard")}: {ex.Message}", Loc.T("Clipboard"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -112,7 +118,7 @@ public partial class PacketLogWindow : Window
     {
         LogBox.Clear();
         _packetCount = 0;
-        PacketCountText.Text = "Packets: 0";
+        PacketCountText.Text = $"{Loc.T("Packets")}: 0";
     }
 
     private Action<byte[]>? _sender;
@@ -122,13 +128,13 @@ public partial class PacketLogWindow : Window
     {
         if (_sender == null)
         {
-            System.Windows.MessageBox.Show("Not connected to earbuds.", "Send Hex", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show(Loc.T("Not connected to earbuds."), Loc.T("Send Hex"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         string raw = HexInputBox.Text.Replace(" ", "").Replace("-", "").Trim();
         if (raw.Length % 2 != 0 || raw.Length == 0)
         {
-            System.Windows.MessageBox.Show("Invalid hex string (must have an even number of hex characters).", "Hex Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(Loc.T("Invalid hex string (must have an even number of hex characters)."), Loc.T("Hex Error"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         try
@@ -140,7 +146,7 @@ public partial class PacketLogWindow : Window
         }
         catch (Exception ex)
         {
-            System.Windows.MessageBox.Show($"Failed to send hex: {ex.Message}", "Send Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show($"{Loc.T("Failed to send hex")}: {ex.Message}", Loc.T("Send Error"), MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
@@ -148,11 +154,11 @@ public partial class PacketLogWindow : Window
     {
         if (_sender == null)
         {
-            System.Windows.MessageBox.Show("Connect to earbuds first before probing.", "Probe", MessageBoxButton.OK, MessageBoxImage.Information);
+            System.Windows.MessageBox.Show(Loc.T("Connect to earbuds first before probing."), Loc.T("Probe"), MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
         ProbeBtn.IsEnabled = false;
-        ProbeBtn.Content = "Probing...";
+        ProbeBtn.Content = Loc.T("Probing...");
         try
         {
             LogBox.AppendText("─── PROBE STEP 1: Querying Function Codes 0x01..0x35 ───" + Environment.NewLine);
@@ -195,7 +201,7 @@ public partial class PacketLogWindow : Window
         finally
         {
             ProbeBtn.IsEnabled = true;
-            ProbeBtn.Content = "🔍 Probe Features";
+            ProbeBtn.Content = Loc.T("🔍 Probe Features");
         }
     }
 }

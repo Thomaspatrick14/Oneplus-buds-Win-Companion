@@ -9,6 +9,7 @@ public partial class AboutWindow : Window
     public AboutWindow()
     {
         InitializeComponent();
+        if (Loc.Ru) Loc.Apply(this);
         SourceInitialized += (_, _) => MainWindow.EnableDarkMode(this);
         StartupCheck.IsChecked = MainWindow.IsRunOnStartupEnabled();
     }

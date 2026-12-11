@@ -180,6 +180,7 @@ public partial class MainWindow : Window
 
     private async Task InitAppAsync()
     {
+        if (Loc.Ru) Loc.Apply(this);
         LoadDevices();
         BuildBands();
         PopulateSlotCombo();
@@ -194,16 +195,27 @@ public partial class MainWindow : Window
     {
         var devices = BudsConnection.PairedDevices();
         DeviceCombo.Items.Clear();
-        DeviceItem? preferred = null;
+        DeviceItem? preferred = null;      // OnePlus buds (current behaviour)
+        DeviceItem? fallback = null;       // Nord / OPPO, used only if no OnePlus buds are paired
         foreach (var (name, mac) in devices)
         {
-            var n = name.ToLowerInvariant();
-            if (!(n.Contains("oneplus") && n.Contains("buds")))
+            if (!BudsConnection.IsSupportedName(name))
                 continue;
+            var n = name.ToLowerInvariant();
             var item = new DeviceItem(name, mac);
             DeviceCombo.Items.Add(item);
-            if (preferred == null || n.Contains("buds 4")) preferred = item;
+
+            bool isOnePlus = n.Contains("oneplus") && n.Contains("buds");
+            if (isOnePlus)
+            {
+                if (preferred == null || n.Contains("buds 4")) preferred = item;   // unchanged rule
+            }
+            else
+            {
+                fallback ??= item;
+            }
         }
+        preferred ??= fallback;
         if (preferred != null)
         {
             DeviceCombo.SelectedItem = preferred;
@@ -237,7 +249,7 @@ public partial class MainWindow : Window
 
     private void UpdateProfileForDevice(string? name)
     {
-        bool isPro3 = !string.IsNullOrEmpty(name) && name.Contains("3 Pro", StringComparison.OrdinalIgnoreCase);
+        bool isPro3 = !string.IsNullOrEmpty(name) && (name.Contains("3 Pro", StringComparison.OrdinalIgnoreCase) || name.Contains("Pro 3", StringComparison.OrdinalIgnoreCase));
         ApplyDeviceProfile(isPro3);
     }
 
@@ -259,6 +271,18 @@ public partial class MainWindow : Window
         UpdateTrayTooltip(isPro3 ? "OnePlus Buds Pro 3" : "OnePlus Buds");
 
         UpdateAncEnabled();
+    }
+
+    private string CurrentModelName()
+    {
+        if (_isPro3Mode) return "OnePlus Buds Pro 3";
+        var devName = (DeviceCombo.SelectedItem as DeviceItem)?.Name;
+        if (!string.IsNullOrWhiteSpace(devName))
+        {
+            var n = devName.ToLowerInvariant();
+            if (!(n.Contains("oneplus") && n.Contains("buds"))) return devName;
+        }
+        return "OnePlus Buds";
     }
 
     // Returns the MAC from the selected item, or the typed text.
@@ -313,6 +337,7 @@ public partial class MainWindow : Window
         _connecting = true;
         _ready = false;
         _bothInCase = null; _anyInEar = null; // unknown until the earbuds report it
+        _lastAncKey = null;
         SetControlsEnabled(false);
         ConnectBtn.IsEnabled = false;
         _reconnectTimer?.Stop();
@@ -354,10 +379,11 @@ public partial class MainWindow : Window
                 if (!_batteryNotificationShown && _ready)
                 {
                     _batteryNotificationShown = true;
-                    string title = _isPro3Mode ? "OnePlus Buds Pro 3 Connected" : "OnePlus Buds Connected";
+                    string model = CurrentModelName();
+                    string title = Loc.Ru ? $"{model} — {Loc.T("Connected")}" : $"{model} Connected";
                     string msg = !string.IsNullOrWhiteSpace(_lastBatterySummary)
-                        ? _lastBatterySummary.Replace("   ", "  •  ")
-                        : "Connected successfully";
+                        ? LocBattery(_lastBatterySummary.Replace("   ", "  •  "))
+                        : Loc.T("Connected successfully");
                     ShowNotification(title, msg, WinForms.ToolTipIcon.Info);
                 }
             }));
@@ -450,7 +476,7 @@ public partial class MainWindow : Window
     private void UpdateWornText()
     {
         if (!_ready) { WornText.Text = ""; return; }
-        WornText.Text = _anyInEar switch { true => "Worn", false => "Not worn", null => "" };
+        WornText.Text = _anyInEar switch { true => Loc.T("Worn"), false => Loc.T("Not worn"), null => "" };
     }
 
     // ANC/EQ/BassWave changes are pushed by the earbuds instantly (see
@@ -559,16 +585,18 @@ public partial class MainWindow : Window
             {
                 _wasConnected = false;
                 _batteryNotificationShown = false;
-                string title = _isPro3Mode ? "OnePlus Buds Pro 3 Disconnected" : "OnePlus Buds Disconnected";
+                string model = CurrentModelName();
+                string title = Loc.Ru ? $"{model} — {Loc.T("Disconnected")}" : $"{model} Disconnected";
                 string msg = !string.IsNullOrWhiteSpace(_lastBatterySummary)
-                    ? $"Last battery: {_lastBatterySummary.Replace("   ", "  •  ")}"
-                    : "Bluetooth connection lost.";
+                    ? $"{Loc.T("Last battery")}: {LocBattery(_lastBatterySummary.Replace("   ", "  •  "))}"
+                    : Loc.T("Bluetooth connection lost.");
                 ShowNotification(title, msg, WinForms.ToolTipIcon.Warning);
                 UpdateTrayTooltip(title);
             }
             _ready = false;
+            _lastAncKey = null;
             SetControlsEnabled(false);
-            BatteryText.Text = "Battery   —";
+            BatteryText.Text = Loc.T("Battery: —");
             await TryReconnectAsync();
         });
     }
@@ -593,9 +621,24 @@ public partial class MainWindow : Window
     // ── Apply a pushed state packet to the UI ────────────────────────
     private bool _ancAuto; // true while ANC is in Auto mode (level is adaptive)
 
+    private string? _lastAncKey;
     private void ApplyAncState(bool off, bool trans, bool anc, bool auto, bool adaptive, string level)
     {
         _ancAuto = auto;
+        string ancKey = off ? "off" : trans ? "trans" : (adaptive && !_isPro3Mode) ? "adaptive" : anc ? "anc:" + level : "?";
+        if (_lastAncKey != null && ancKey != _lastAncKey && ancKey != "?" && _ready)
+        {
+            var (ico, ttl) = ancKey switch
+            {
+                "off" => ("🔇", Loc.T("Noise control off")),
+                "trans" => ("👂", Loc.T("Transparency mode")),
+                "adaptive" => ("✨", Loc.T("Adaptive mode")),
+                _ => ("🎧", Loc.T("Noise cancellation"))
+            };
+            string? sub = ancKey.StartsWith("anc:") ? Loc.T(level) : null;
+            ToastWindow.Show(ico, ttl, sub, null, 2.2);
+        }
+        if (ancKey != "?") _lastAncKey = ancKey;
         if (off)
         {
             Select(NoiseGroup, ActiveOffBtn);
@@ -722,27 +765,39 @@ public partial class MainWindow : Window
         if (b == null) return;
         _lastBatterySummary = b;
 
-        // Build the line manually so the charging bolt (⚡) can be coloured green.
-        BatteryText.Inlines.Clear();
-        BatteryText.Inlines.Add(new System.Windows.Documents.Run("Battery   "));
-        var pieces = b.Split('⚡');
-        for (int i = 0; i < pieces.Length; i++)
-        {
-            BatteryText.Inlines.Add(new System.Windows.Documents.Run(pieces[i]));
-            if (i < pieces.Length - 1)
-                BatteryText.Inlines.Add(new System.Windows.Documents.Run("⚡") { Foreground = ChargeGreen });
-        }
+        RenderBattery(b);
 
         string formatted = b.Replace("   ", "  •  ");
-        UpdateTrayTooltip(formatted);
+        UpdateTrayTooltip(LocBattery(formatted));
 
         if (!_batteryNotificationShown)
         {
             _batteryNotificationShown = true;
-            string title = _isPro3Mode ? "OnePlus Buds Pro 3 Connected" : "OnePlus Buds Connected";
-            ShowNotification(title, formatted, WinForms.ToolTipIcon.Info);
+            string model = CurrentModelName();
+            var nums = System.Text.RegularExpressions.Regex.Matches(b, @"(\d+)%");
+            double? minPct = null;
+            foreach (System.Text.RegularExpressions.Match m in nums) { var v = double.Parse(m.Groups[1].Value); if (minPct == null || v < minPct) minPct = v; }
+            ToastWindow.Show("🎧", model + " — " + Loc.T("Connected"), LocBattery(formatted), minPct, 5);
         }
     }
+
+    private void RenderBattery(string b)
+    {
+        // Build the line manually so the charging bolt (⚡) can be coloured green.
+        BatteryText.Inlines.Clear();
+        BatteryText.Inlines.Add(new System.Windows.Documents.Run(Loc.T("Battery") + "   "));
+        var pieces = b.Split('⚡');
+        for (int i = 0; i < pieces.Length; i++)
+        {
+            BatteryText.Inlines.Add(new System.Windows.Documents.Run(LocBattery(pieces[i])));
+            if (i < pieces.Length - 1)
+                BatteryText.Inlines.Add(new System.Windows.Documents.Run("⚡") { Foreground = ChargeGreen });
+        }
+
+    }
+
+    private static string LocBattery(string s) => !Loc.Ru ? s :
+        s.Replace("Left", "Л").Replace("Right", "П").Replace("Case", "Кейс");
 
     private void ApplyCustomEqList(byte[] d)
     {
@@ -772,6 +827,7 @@ public partial class MainWindow : Window
         if (_buds == null) return;
         var mac = _buds.Mac;
         _ready = false;
+        _lastAncKey = null;
         SetStatus($"Reconnecting to {mac}…");
         try
         {
@@ -793,10 +849,11 @@ public partial class MainWindow : Window
                 if (!_batteryNotificationShown && _ready)
                 {
                     _batteryNotificationShown = true;
-                    string title = _isPro3Mode ? "OnePlus Buds Pro 3 Connected" : "OnePlus Buds Connected";
+                    string model = CurrentModelName();
+                    string title = Loc.Ru ? $"{model} — {Loc.T("Connected")}" : $"{model} Connected";
                     string msg = !string.IsNullOrWhiteSpace(_lastBatterySummary)
-                        ? _lastBatterySummary.Replace("   ", "  •  ")
-                        : "Connected successfully";
+                        ? LocBattery(_lastBatterySummary.Replace("   ", "  •  "))
+                        : Loc.T("Connected successfully");
                     ShowNotification(title, msg, WinForms.ToolTipIcon.Info);
                 }
             }));
@@ -832,7 +889,12 @@ public partial class MainWindow : Window
         _reconnectTimer.Start();
     }
 
-    private void SetStatus(string s) => StatusText.Text = s;
+    private string _lastStatus = "Connecting…";
+    private void SetStatus(string s)
+    {
+        _lastStatus = s;
+        StatusText.Text = Loc.Status(s);
+    }
 
     // ── Selection highlight ──
     private System.Windows.Controls.Button[] NoiseGroup => _isPro3Mode
@@ -1064,7 +1126,37 @@ public partial class MainWindow : Window
     }
 
     // ── System tray ──
+    private WinForms.ToolStripMenuItem? _trayShowItem;
+    private WinForms.ToolStripMenuItem? _trayLangItem;
     private WinForms.ToolStripMenuItem? _trayStartupItem;
+    private WinForms.ToolStripMenuItem? _trayExitItem;
+
+    private static string LangMenuText() =>
+        Loc.T("Language") + ": " + (Loc.Ru ? "Русский → English" : "English → Русский");
+
+    private void ApplyLanguage()
+    {
+        Loc.Apply(this);
+        Loc.Apply(_logWindow);
+        _logWindow.RefreshLocalization();
+        if (_trayShowItem != null) _trayShowItem.Text = Loc.T("Show");
+        if (_trayLangItem != null) _trayLangItem.Text = LangMenuText();
+        if (_trayStartupItem != null) _trayStartupItem.Text = Loc.T("Start with Windows");
+        if (_trayExitItem != null) _trayExitItem.Text = Loc.T("Exit");
+        SetStatus(_lastStatus);
+        UpdateWornText();
+        if (_ready && _lastBatterySummary != null)
+        {
+            RenderBattery(_lastBatterySummary);
+            UpdateTrayTooltip(LocBattery(_lastBatterySummary.Replace("   ", "  •  ")));
+        }
+        else
+        {
+            BatteryText.Text = Loc.T("Battery: —");
+            UpdateTrayTooltip(CurrentModelName());
+        }
+        RefreshGestureCombos();
+    }
 
     private void SetupTray()
     {
@@ -1076,9 +1168,19 @@ public partial class MainWindow : Window
         };
         _tray.DoubleClick += (_, _) => ShowFromTray();
         var menu = new WinForms.ContextMenuStrip();
-        menu.Items.Add("Show", null, (_, _) => ShowFromTray());
+        _trayShowItem = new WinForms.ToolStripMenuItem(Loc.T("Show"));
+        _trayShowItem.Click += (_, _) => ShowFromTray();
+        menu.Items.Add(_trayShowItem);
 
-        _trayStartupItem = new WinForms.ToolStripMenuItem("Start with Windows")
+        _trayLangItem = new WinForms.ToolStripMenuItem(LangMenuText());
+        _trayLangItem.Click += (_, _) =>
+        {
+            Loc.Set(!Loc.Ru);
+            ApplyLanguage();
+        };
+        menu.Items.Add(_trayLangItem);
+
+        _trayStartupItem = new WinForms.ToolStripMenuItem(Loc.T("Start with Windows"))
         {
             CheckOnClick = true,
             Checked = IsRunOnStartupEnabled()
@@ -1092,7 +1194,8 @@ public partial class MainWindow : Window
 
         menu.Items.Add(new WinForms.ToolStripSeparator());
 
-        menu.Items.Add("Exit", null, (_, _) =>
+        _trayExitItem = new WinForms.ToolStripMenuItem(Loc.T("Exit"));
+        _trayExitItem.Click += (_, _) =>
         {
             _wasConnected = false;
             _reconnectTimer?.Stop();
@@ -1107,7 +1210,8 @@ public partial class MainWindow : Window
             _logWindow.AllowClose = true;
             _logWindow.Close();
             Environment.Exit(0);
-        });
+        };
+        menu.Items.Add(_trayExitItem);
         _tray.ContextMenuStrip = menu;
     }
 
@@ -1222,7 +1326,7 @@ public partial class MainWindow : Window
 
     private record GestureActionItem(byte ActionId, string Label)
     {
-        public override string ToString() => Label;
+        public override string ToString() => Loc.T(Label);
     }
 
     private static readonly GestureActionItem[] SingleTapActions =
@@ -1283,6 +1387,26 @@ public partial class MainWindow : Window
         CallDoubleTapCombo.ItemsSource = CallDoubleTapActions;
         CallTouchHoldCombo.ItemsSource = CallTouchHoldActions;
         UpdateGestureCombos();
+    }
+
+    private void RefreshGestureCombos()
+    {
+        _suppressGestureEvents = true;
+        try
+        {
+            foreach (var cb in new[] { SingleTapCombo, DoubleTapCombo, TripleTapCombo, SlideCombo, TouchHoldCombo, CallDoubleTapCombo, CallTouchHoldCombo })
+            {
+                var src = cb.ItemsSource;
+                var sel = cb.SelectedItem;
+                cb.ItemsSource = null;
+                cb.ItemsSource = src;
+                cb.SelectedItem = sel;
+            }
+        }
+        finally
+        {
+            _suppressGestureEvents = false;
+        }
     }
 
     private void OnGestureLeftTab(object sender, RoutedEventArgs e)
