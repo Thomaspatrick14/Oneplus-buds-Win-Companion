@@ -1,7 +1,7 @@
 <Window x:Class="OnePlusBuds4.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="OnePlus Buds" Height="760" Width="440" MinHeight="500"
+        Title="OnePlus Buds" Height="780" Width="460" MinHeight="520" MinWidth="420"
         Background="#15171C" WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI" ResizeMode="CanResize"
         WindowStyle="None" Icon="app.ico">
@@ -29,14 +29,14 @@
             <Setter Property="Foreground" Value="#E6E8EE"/>
             <Setter Property="Background" Value="#2A2E38"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Height" Value="42"/>
+            <Setter Property="Height" Value="40"/>
             <Setter Property="Margin" Value="4"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10">
+                        <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10" Padding="6,0">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -50,7 +50,6 @@
                                 <Setter TargetName="b" Property="Background" Value="#4C77F0"/>
                                 <Setter Property="Foreground" Value="#FFFFFF"/>
                             </Trigger>
-                            <!-- Softer highlight: the level Auto is currently applying -->
                             <Trigger Property="Tag" Value="sub">
                                 <Setter TargetName="b" Property="Background" Value="#2E3A63"/>
                                 <Setter Property="Foreground" Value="#C7D0E6"/>
@@ -60,7 +59,6 @@
                                 <Setter Property="Foreground" Value="#4A4F5A"/>
                                 <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
-                            <!-- Auto-off because the earbuds aren't worn (wins over disabled) -->
                             <Trigger Property="Tag" Value="auto">
                                 <Setter TargetName="b" Property="Background" Value="#D8C24A"/>
                                 <Setter Property="Foreground" Value="#15171C"/>
@@ -90,9 +88,6 @@
                                 <Setter TargetName="b" Property="Background" Value="#2A2E38"/>
                                 <Setter Property="Foreground" Value="#E6E8EE"/>
                             </Trigger>
-                            <Trigger Property="Tag" Value="close">
-                                <!-- close button hover is red -->
-                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -113,7 +108,6 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="24"/>
                             </Grid.ColumnDefinitions>
-                            <!-- Full-area toggle that opens/closes the dropdown -->
                             <ToggleButton Grid.ColumnSpan="2" Focusable="False" ClickMode="Press"
                                 Background="{TemplateBinding Background}"
                                 IsChecked="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsDropDownOpen, Mode=TwoWay}">
@@ -139,7 +133,6 @@
                             <Popup x:Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}"
                                    AllowsTransparency="False" Focusable="False">
                                 <Border Background="#2A2E38" BorderBrush="#3A4150" BorderThickness="1"
-                                        Margin="0,0,0,0"
                                         MinWidth="{TemplateBinding ActualWidth}" MaxHeight="200">
                                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                                         <ItemsPresenter/>
@@ -255,9 +248,9 @@
         <Style x:Key="TogglePill" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="#E6E8EE"/>
             <Setter Property="Background" Value="#2A2E38"/>
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Width" Value="64"/>
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Width" Value="58"/>
+            <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -269,6 +262,10 @@
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="b" Property="Background" Value="#4C77F0"/>
                                 <Setter TargetName="t" Property="Text" Value="ON"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="b" Property="Opacity" Value="0.45"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -316,7 +313,7 @@
 
             <Border Grid.Row="0" Style="{StaticResource Card}">
                 <StackPanel>
-                    <TextBlock Text="Device" Foreground="#FFFFFF" FontSize="18" FontWeight="Bold"/>
+                    <TextBlock x:Name="DeviceTitleText" Text="Device" Foreground="#FFFFFF" FontSize="17" FontWeight="Bold"/>
                     <Grid Margin="0,10,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -329,85 +326,282 @@
                                   ToolTip="Pick a paired device, or type/paste a MAC"/>
                         <Button x:Name="RefreshBtn" Grid.Column="1" Content="⟳" Width="38" Height="34"
                                 Margin="6,0,0,0" Style="{StaticResource Pill}" Click="OnRefreshDevices"/>
-                        <Button x:Name="ConnectBtn" Grid.Column="2" Content="Connect" Width="84" Height="34"
+                        <Button x:Name="ConnectBtn" Grid.Column="2" Content="Connect" Width="88" Height="34"
                                 Margin="6,0,0,0" Style="{StaticResource Pill}" Click="OnConnectClick"/>
                     </Grid>
-                    <TextBlock x:Name="BatteryText" Text="Battery: —" Foreground="#9AA0B0" FontSize="13" Margin="2,10,0,0"/>
+                    <!-- Earbud L/R indicators + Battery header / offline text + Wear status pill -->
+                    <Grid Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="LeftBudBadge" Width="22" Height="22" CornerRadius="7"
+                                    Background="#252936" BorderBrush="#343A4A" BorderThickness="1"
+                                    Margin="0,0,5,0" ToolTip="Left">
+                                <TextBlock x:Name="LeftBudText" Text="L" Foreground="#7A8296" FontSize="11"
+                                           FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="RightBudBadge" Width="22" Height="22" CornerRadius="7"
+                                    Background="#252936" BorderBrush="#343A4A" BorderThickness="1"
+                                    Margin="0,0,8,0" ToolTip="Right">
+                                <TextBlock x:Name="RightBudText" Text="R" Foreground="#7A8296" FontSize="11"
+                                           FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <TextBlock x:Name="BatteryText" Text="Battery: —" Foreground="#9AA0B0"
+                                       FontSize="12.5" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <Border x:Name="WornPillBorder" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                CornerRadius="10" Background="#252936" BorderBrush="#363D4E" BorderThickness="1"
+                                Padding="8,3" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse x:Name="WornDot" Width="6" Height="6" Fill="#4CC95A"
+                                         VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                <TextBlock x:Name="WornText" Text="" Foreground="#D6DCE8"
+                                           FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <!-- 3 glass battery tiles (Left / Right / Case) -->
+                    <UniformGrid x:Name="BatteryCardsGrid" Columns="3" Margin="0,8,0,0" Visibility="Collapsed"/>
+                    <!-- Wrapping metadata & live codec chips -->
+                    <WrapPanel x:Name="MetaChipsPanel" Margin="0,8,0,0" Visibility="Collapsed"/>
                 </StackPanel>
             </Border>
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden">
             <StackPanel>
-                <Border Style="{StaticResource Card}">
-                    <StackPanel>
-                        <Grid>
-                            <TextBlock Text="NOISE CONTROL" Style="{StaticResource Header}"/>
-                            <TextBlock x:Name="WornText" Text="" HorizontalAlignment="Right"
-                                       Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
-                        </Grid>
-                        <!-- Buds 4 Noise Control Panel -->
-                        <StackPanel x:Name="NoisePanelBuds4">
-                            <!-- 4 Main Modes: Noise Cancellation, Adaptive, Transparency, Off -->
-                            <UniformGrid Columns="4">
-                                <Button x:Name="AncBtn" Style="{StaticResource Pill}" Click="OnAnc" ToolTip="Noise Cancellation">
-                                    <TextBlock Text="Noise Cancellation" TextWrapping="Wrap" TextAlignment="Center"
-                                               FontSize="10.5" LineHeight="12"/>
-                                </Button>
-                                <Button x:Name="AdaptiveBtn" Content="Adaptive" FontSize="11" Style="{StaticResource Pill}" Click="OnAdaptive" ToolTip="Adaptive"/>
-                                <Button x:Name="TransBtn" Content="Transparency" FontSize="11" Style="{StaticResource Pill}" Click="OnTrans" ToolTip="Transparency"/>
-                                <Button x:Name="OffBtn" Content="Off" FontSize="12" Style="{StaticResource Pill}" Click="OnOff" ToolTip="Off"/>
-                            </UniformGrid>
-                            <!-- Noise Cancellation Levels: High, Moderate, Low, Auto -->
-                            <UniformGrid x:Name="AncLevelsGrid" Columns="4" Margin="0,4,0,0" Visibility="Collapsed">
-                                <Button x:Name="HighBtn" Content="High" FontSize="11" Style="{StaticResource Pill}" Click="OnHigh"/>
-                                <Button x:Name="MidBtn" Content="Moderate" FontSize="11" Style="{StaticResource Pill}" Click="OnMid"/>
-                                <Button x:Name="LowBtn" Content="Low" FontSize="11" Style="{StaticResource Pill}" Click="OnLow"/>
-                                <Button x:Name="AutoBtn" Content="Auto" FontSize="11" Style="{StaticResource Pill}" Click="OnAuto"/>
-                            </UniformGrid>
+                <!-- Optional in-app update banner (inactive while UpdateChecker.ReleasesRepo is empty) -->
+                <Border x:Name="UpdateBanner" Background="#202840" BorderBrush="#4C77F0" BorderThickness="1"
+                        CornerRadius="12" Padding="12,10" Margin="0,0,0,12" Visibility="Collapsed">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <TextBlock x:Name="UpdateBannerTitle" Text="Update available" Foreground="#FFFFFF"
+                                       FontSize="12.5" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="UpdateBannerSub" Text="" Foreground="#9AA0B0"
+                                       FontSize="11" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
                         </StackPanel>
+                        <Button x:Name="UpdateDownloadBtn" Grid.Column="1" Content="Download update" Height="30" FontSize="11.5"
+                                Style="{StaticResource Pill}" Tag="sel" Margin="0,0,4,0" Click="OnUpdateDownloadClick"/>
+                        <Button Grid.Column="2" Content="✕" Width="28" Height="30" FontSize="11"
+                                Style="{StaticResource Pill}" Margin="0" ToolTip="Dismiss" Click="OnUpdateDismissClick"/>
+                    </Grid>
+                </Border>
 
-                        <!-- Buds Pro 3 Noise Control Panel (Nico's Original) -->
-                        <StackPanel x:Name="NoisePanelPro3" Visibility="Collapsed">
-                            <UniformGrid Columns="3">
-                                <Button x:Name="AncBtnPro3" Content="ANC" Style="{StaticResource Pill}" Click="OnAncPro3"/>
-                                <Button x:Name="TransBtnPro3" Content="Transparency" Style="{StaticResource Pill}" Click="OnTransPro3"/>
-                                <Button x:Name="OffBtnPro3" Content="Off" Style="{StaticResource Pill}" Click="OnOffPro3"/>
-                            </UniformGrid>
-                            <UniformGrid Columns="4" Margin="0,4,0,0">
-                                <Button x:Name="HighBtnPro3" Content="High" FontSize="11" Style="{StaticResource Pill}" Click="OnHighPro3"/>
-                                <Button x:Name="MidBtnPro3" Content="Mid" FontSize="11" Style="{StaticResource Pill}" Click="OnMidPro3"/>
-                                <Button x:Name="LowBtnPro3" Content="Low" FontSize="11" Style="{StaticResource Pill}" Click="OnLowPro3"/>
-                                <Button x:Name="AutoBtnPro3" Content="Auto" FontSize="11" Style="{StaticResource Pill}" Click="OnAutoPro3"/>
-                            </UniformGrid>
+                <!-- Noise Control Card (dynamic per model + Buds Pro 4 Adaptive Scope) -->
+                <Border x:Name="NoiseCard" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="NOISE CONTROL" Style="{StaticResource Header}"/>
+                        <UniformGrid x:Name="NoiseMainGrid" Columns="4"/>
+                        <UniformGrid x:Name="AncLevelsGrid" Columns="4" Margin="0,4,0,0" Visibility="Collapsed"/>
+                        <StackPanel x:Name="AdaptiveScopePanel" Margin="0,8,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Adaptive noise cancellation scope" Foreground="#9AA0B0" FontSize="11" Margin="4,0,0,4"/>
+                            <UniformGrid x:Name="AdaptiveScopeGrid" Columns="3"/>
+                        </StackPanel>
+                        <UniformGrid x:Name="VocalTransGrid" Columns="2" Margin="0,6,0,0" Visibility="Collapsed"/>
+                        <StackPanel x:Name="AncHoldPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Long-press cycle modes" Foreground="#9AA0B0" FontSize="11" Margin="4,0,0,4"/>
+                            <UniformGrid x:Name="AncHoldGrid" Columns="4"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource Card}">
+                <!-- EQ Sound Master Card (dynamic per model: 3, 4, or 5 presets) -->
+                <Border x:Name="EqCard" Style="{StaticResource Card}">
                     <StackPanel>
                         <TextBlock Text="EQ — SOUND MASTER" Style="{StaticResource Header}"/>
-                        <!-- Buds 4 EQ Presets -->
-                        <UniformGrid x:Name="EqPanelBuds4" Columns="3">
-                            <Button x:Name="EqBalancedBtn" Content="Balanced" Style="{StaticResource Pill}" Click="OnEqBalanced"/>
-                            <Button x:Name="EqVocalsBtn" Content="Clear Vocals" Style="{StaticResource Pill}" Click="OnEqVocals"/>
-                            <Button x:Name="EqBassBtn" Content="Bass" Style="{StaticResource Pill}" Click="OnEqBass"/>
-                        </UniformGrid>
-                        <!-- Buds Pro 3 EQ Presets (Nico's Original) -->
-                        <UniformGrid x:Name="EqPanelPro3" Columns="3" Visibility="Collapsed">
-                            <Button x:Name="EqBalancedBtnPro3" Content="Balanced" Style="{StaticResource Pill}" Click="OnEqBalancedPro3"/>
-                            <Button x:Name="EqBoldBtnPro3" Content="Bold" Style="{StaticResource Pill}" Click="OnEqBoldPro3"/>
-                            <Button x:Name="EqSerenadeBtnPro3" Content="Serenade" Style="{StaticResource Pill}" Click="OnEqSerenadePro3"/>
-                            <Button x:Name="EqBassBtnPro3" Content="Bass" Style="{StaticResource Pill}" Click="OnEqBassPro3"/>
-                            <Button x:Name="EqDynBtnPro3" Content="DynAudio" Style="{StaticResource Pill}" Click="OnEqDynPro3"/>
+                        <UniformGrid x:Name="EqDynamicGrid" Columns="3"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Spatial Audio Card -->
+                <Border x:Name="SpatialCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock Text="SPATIAL AUDIO" Style="{StaticResource Header}"/>
+                        <UniformGrid x:Name="SpatialGrid" Columns="3">
+                            <Button x:Name="SpatialOffBtn" Content="Off" Style="{StaticResource Pill}" Click="OnSpatialOff"/>
+                            <Button x:Name="SpatialFixedBtn" Content="Fixed" Style="{StaticResource Pill}" Click="OnSpatialFixed"/>
+                            <Button x:Name="SpatialHeadBtn" Content="Head tracking" Style="{StaticResource Pill}" Click="OnSpatialHead"/>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource Card}">
+                <!-- Hi-Res Audio & Codec Card (Native BlueCaster IPC Integration) -->
+                <Border x:Name="BlueCasterCard" Style="{StaticResource Card}">
                     <StackPanel>
-                        <Grid>
-                            <TextBlock Text="BASSWAVE™" Style="{StaticResource Header}" VerticalAlignment="Center"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock Text="HI-RES AUDIO &amp; CODEC (BLUECASTER)" Style="{StaticResource Header}" VerticalAlignment="Center" Margin="2,0,0,0"/>
+                            <TextBlock x:Name="BcVersionText" Text="" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Foreground="#6E8CF7" FontSize="10.5" FontWeight="SemiBold"/>
+                        </Grid>
+
+                        <!-- Live status + Link quality bars -->
+                        <Grid Margin="2,0,2,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="BcStatusText" Grid.Column="0" Text="BlueCaster not running — Windows uses AAC/SBC"
+                                       Foreground="#9AA0B0" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            <StackPanel x:Name="BcLinkBadge" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                        Margin="8,0,0,0" Visibility="Collapsed">
+                                <TextBlock x:Name="BcLinkBarsText" Text="▂▄▆█" FontSize="11" Foreground="#4CC95A"
+                                           VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock x:Name="BcLinkLabelText" Text="Good" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="#4CC95A" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock x:Name="BcRfcommHintText" Text="" Visibility="Collapsed"
+                                   Foreground="#D8C24A" FontSize="11" TextWrapping="Wrap" Margin="2,0,2,6"/>
+
+                        <!-- Shown when BlueCaster IPC pipe is not connected -->
+                        <StackPanel x:Name="BcOfflinePanel">
+                            <Grid x:Name="BcOfflineInstalledRow">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BcStartBgBtn" Grid.Column="0" Content="Start in background" Height="34" FontSize="12"
+                                        Style="{StaticResource Pill}" Tag="sel" Margin="0,0,6,0" Click="OnBcStartBackgroundClick"/>
+                                <Button x:Name="BcLaunchBtn" Grid.Column="1" Content="Open BlueCaster" Height="34" FontSize="11.5"
+                                        Style="{StaticResource Pill}" Padding="10,0" Margin="0" Click="OnBcLaunchClick"/>
+                            </Grid>
+                            <Button x:Name="BcGitHubBtn" Content="Download BlueCaster (GitHub)" Height="34" FontSize="12"
+                                    Style="{StaticResource Pill}" Margin="0" Visibility="Collapsed" Click="OnBcOpenGitHubClick"/>
+                        </StackPanel>
+
+                        <!-- Shown when BlueCaster IPC is connected, but no profile exists for selected earbuds yet -->
+                        <StackPanel x:Name="BcNoProfilePanel" Visibility="Collapsed" Margin="2,0,2,0">
+                            <TextBlock Text="One click creates an audio profile and starts streaming to your earbuds."
+                                       Foreground="#8A90A0" FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BcAutoSetupBtn" Grid.Column="0" Content="Connect audio" Height="34" FontSize="12"
+                                        Style="{StaticResource Pill}" Tag="sel" Margin="0,0,6,0" Click="OnBcAutoCreateAndStreamClick"/>
+                                <Button Grid.Column="1" Content="↗" Width="36" Height="34" FontSize="13"
+                                        Style="{StaticResource Pill}" Margin="0" ToolTip="Open BlueCaster" Click="OnBcLaunchClick"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Shown when BlueCaster IPC is connected and a profile is resolved -->
+                        <StackPanel x:Name="BcControlsPanel" Visibility="Collapsed">
+                            <!-- Instant Codec Picker + Resync + Open Window -->
+                            <Grid Margin="2,2,2,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="64"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Codec" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="BcCodecCombo" Grid.Column="1" Height="32" SelectionChanged="OnBcCodecChanged"/>
+                                <Button x:Name="BcResyncBtn" Grid.Column="2" Content="↻" Width="32" Height="32" FontSize="13"
+                                        Style="{StaticResource Pill}" Margin="6,0,0,0" Visibility="Collapsed"
+                                        ToolTip="Resync audio stream" Click="OnBcResyncClick"/>
+                                <Button x:Name="BcOpenAppBtn" Grid.Column="3" Content="↗" Width="32" Height="32" FontSize="12"
+                                        Style="{StaticResource Pill}" Margin="6,0,0,0"
+                                        ToolTip="Open BlueCaster" Click="OnBcLaunchClick"/>
+                            </Grid>
+
+                            <!-- Native AVRCP Headphone Volume -->
+                            <Grid x:Name="BcVolumeRow" Margin="2,2,2,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="40"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BcMuteBtn" Grid.Column="0" Content="🔊" Width="32" Height="28" FontSize="13"
+                                        Style="{StaticResource Pill}" Margin="0,0,8,0" ToolTip="Mute / Unmute" Click="OnBcMuteClick"/>
+                                <Slider x:Name="BcVolumeSlider" Grid.Column="1" Minimum="0" Maximum="100" Value="100"
+                                        VerticalAlignment="Center" ValueChanged="OnBcVolumeSliderChanged"
+                                        PreviewMouseLeftButtonUp="OnBcVolumeSliderReleased"/>
+                                <TextBlock x:Name="BcVolumeText" Grid.Column="2" Text="—" Foreground="#E6E8EE" FontSize="12"
+                                           FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <!-- Quick Connect/Disconnect Audio + Quick Mic Toggle -->
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BcStreamBtn" Grid.Column="0" Content="Connect audio" Height="34" FontSize="12"
+                                        Style="{StaticResource Pill}" Tag="sel" Margin="2,0,4,0" Click="OnBcStreamToggleClick"/>
+                                <Button x:Name="BcMicQuickBtn" Grid.Column="1" Content="🎙 Off" Height="34" MinWidth="108" FontSize="11.5"
+                                        Style="{StaticResource Pill}" Margin="2,0,2,0" ToolTip="Headset mic" Click="OnBcMicQuickClick"/>
+                            </Grid>
+
+                            <!-- Collapsible Advanced Codec Tuning (collapsed by default) -->
+                            <Border x:Name="BcAdvToggle" Background="Transparent" Cursor="Hand" Margin="2,6,2,2"
+                                    MouseLeftButtonUp="OnBcAdvToggleClick">
+                                <TextBlock x:Name="BcAdvToggleText" Text="▸ Advanced codec settings" Foreground="#8A90A0" FontSize="11.5"/>
+                            </Border>
+
+                            <StackPanel x:Name="BcAdvancedPanel" Visibility="Collapsed" Margin="0,4,0,0">
+                                <TextBlock x:Name="BudsCodecInfoText" Text="" Visibility="Collapsed"
+                                           Foreground="#6E8CF7" FontSize="11" TextWrapping="Wrap" Margin="2,0,2,6"/>
+                                <Grid Margin="2,3,2,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Quality / Bitrate" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="BcQualityCombo" Grid.Column="1" Height="30" SelectionChanged="OnBcTuningChanged"/>
+                                </Grid>
+
+                                <Grid Margin="2,3,2,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Sample rate" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="BcSampleRateCombo" Grid.Column="1" Height="30" SelectionChanged="OnBcTuningChanged"/>
+                                </Grid>
+
+                                <Grid Margin="2,3,2,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Bit depth" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="BcBitDepthCombo" Grid.Column="1" Height="30" SelectionChanged="OnBcTuningChanged"/>
+                                </Grid>
+
+                                <Grid Margin="2,3,2,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Headset mic" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="BcMicCombo" Grid.Column="1" Height="30" SelectionChanged="OnBcMicChanged"/>
+                                </Grid>
+
+                                <Grid Margin="2,5,2,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Adaptive Bitrate (ABR)" Foreground="#E6E8EE" FontSize="12" VerticalAlignment="Center"/>
+                                    <ToggleButton x:Name="BcAbrToggle" Grid.Column="1" Style="{StaticResource TogglePill}" Click="OnBcTuningToggleClick"/>
+                                </Grid>
+
+                                <Grid x:Name="BcLowLatencyRow" Margin="2,4,2,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="LHDC V5 Low Latency" Foreground="#E6E8EE" FontSize="12" VerticalAlignment="Center"/>
+                                    <ToggleButton x:Name="BcLowLatencyToggle" Grid.Column="1" Style="{StaticResource TogglePill}" Click="OnBcTuningToggleClick"/>
+                                </Grid>
+
+                                <Grid x:Name="BcMediaEqRow" Margin="2,4,2,3" Visibility="Collapsed">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="BlueCaster EQ" Foreground="#E6E8EE" FontSize="12" VerticalAlignment="Center"/>
+                                    <ToggleButton x:Name="BcMediaEqToggle" Grid.Column="1" Style="{StaticResource TogglePill}" Click="OnBcMediaEqToggle"/>
+                                </Grid>
+
+                                <Button x:Name="BcUnlockHiResBtn" Content="Unlock Hi-Res (LHDC 192 kHz)" Height="32" FontSize="11.5"
+                                        Style="{StaticResource Pill}" Margin="2,6,2,0" Visibility="Collapsed"
+                                        ToolTip="Enables Hi-Res codec (0x041A) and LHDC switch (0x18) in earbud firmware"
+                                        Click="OnBcUnlockHiResClick"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- BassWave / realme 3-band Dynamic Sound Card -->
+                <Border x:Name="BassCard" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <Grid x:Name="BassWaveHeaderRow">
+                            <TextBlock x:Name="BassCardHeader" Text="BASSWAVE™" Style="{StaticResource Header}" VerticalAlignment="Center"/>
+                            <StackPanel x:Name="BassWaveControls" Orientation="Horizontal" HorizontalAlignment="Right">
                                 <TextBlock x:Name="BassValue" Text="0" Foreground="#4C77F0" FontWeight="Bold"
                                            FontSize="14" VerticalAlignment="Center" Margin="0,0,12,0"/>
                                 <ToggleButton x:Name="BassToggle" Style="{StaticResource TogglePill}"
@@ -417,12 +611,14 @@
                         <Slider x:Name="BassSlider" Minimum="-5" Maximum="5" Value="0" Visibility="Collapsed"
                                 IsSnapToTickEnabled="True" TickFrequency="1"
                                 ValueChanged="OnBassChanged" Margin="2,10,2,0"/>
+                        <StackPanel x:Name="RealmeDynamicPanel" Visibility="Collapsed" Margin="0,4,0,0"/>
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource Card}">
+                <!-- Custom EQ Card (dynamic 6-band or 10-band for Buds Pro 4 / Nord 4 / Enco X4) -->
+                <Border x:Name="CustomEqCard" Style="{StaticResource Card}">
                     <StackPanel x:Name="CustomEqPanel">
-                        <TextBlock Text="CUSTOM EQ" Style="{StaticResource Header}"/>
+                        <TextBlock x:Name="CustomEqHeader" Text="CUSTOM EQ" Style="{StaticResource Header}"/>
                         <TextBox x:Name="EqNameBox" Text="My EQ" Height="30" Margin="2,0,2,8"
                                  VerticalContentAlignment="Center"/>
                         <StackPanel x:Name="BandRows"/>
@@ -437,8 +633,8 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Slot" Foreground="#9AA0B0" FontSize="12"
                                        VerticalAlignment="Center" Margin="2,0,8,0"/>
-                            <ComboBox x:Name="SlotCombo" Grid.Column="1" Width="110" Height="32"
-                                       VerticalContentAlignment="Center" SelectedIndex="0"/>
+                            <ComboBox x:Name="SlotCombo" Grid.Column="1" Width="115" Height="32"
+                                      VerticalContentAlignment="Center" SelectedIndex="0"/>
                             <Button Grid.Column="2" Content="Select" Style="{StaticResource Pill}"
                                     Margin="8,0,4,0" Click="OnSelectEq"/>
                             <Button Grid.Column="3" Content="Delete" Width="80" Style="{StaticResource Pill}"
@@ -447,11 +643,81 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Buds Pro 4 & Smart Features Card -->
+                <Border x:Name="SmartFeaturesCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="SmartFeaturesHeader" Text="SMART FEATURES" Style="{StaticResource Header}"/>
+                        <StackPanel x:Name="SmartSwitchesPanel"/>
+                        <StackPanel x:Name="HeadMotionTypePanel" Margin="0,6,0,6" Visibility="Collapsed">
+                            <ComboBox x:Name="HeadMotionCombo" Height="30" SelectionChanged="OnHeadMotionTypeChanged"/>
+                        </StackPanel>
+                        <Grid x:Name="GameSoundPanel" Margin="2,6,2,4" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Game sound effects" Foreground="#E6E8EE" FontSize="12.5" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="GameSoundCombo" Grid.Column="1" Height="30" SelectionChanged="OnGameSoundChanged"/>
+                        </Grid>
+                        <StackPanel x:Name="CalibrationPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Calibration &amp; diagnostics" Foreground="#9AA0B0" FontSize="11" Margin="2,0,0,4"/>
+                            <UniformGrid x:Name="CalibrationGrid" Columns="3">
+                                <Button x:Name="FitTestBtn" Content="Fit test" Height="32" FontSize="11.5"
+                                        Style="{StaticResource Pill}" Click="OnOpenFitTest"/>
+                                <Button x:Name="GoldenCalibBtn" Content="Golden Sound" Height="32" FontSize="11.5"
+                                        Style="{StaticResource Pill}" Click="OnOpenGoldenCalibration"/>
+                                <Button x:Name="PersonalAncBtn" Content="Personalized ANC" Height="32" FontSize="11.5"
+                                        Style="{StaticResource Pill}" Click="OnOpenPersonalAnc"/>
+                            </UniformGrid>
+                        </StackPanel>
+                        <StackPanel x:Name="TapSensitivityPanel" Margin="0,8,0,0" Visibility="Collapsed">
+                            <Grid>
+                                <TextBlock Text="Tap sensitivity" Foreground="#E6E8EE" FontSize="12.5"/>
+                                <TextBlock x:Name="TapSensitivityValue" Text="3 / 5" HorizontalAlignment="Right"
+                                           Foreground="#4C77F0" FontWeight="SemiBold" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="TapSensitivitySlider" Minimum="1" Maximum="5" Value="3"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,6,0,0"
+                                    ValueChanged="OnTapSensitivityChanged"/>
+                        </StackPanel>
+                        <StackPanel x:Name="PromptVolumePanel" Margin="0,8,0,0" Visibility="Collapsed">
+                            <Grid>
+                                <TextBlock Text="Prompt tone volume" Foreground="#E6E8EE" FontSize="12.5"/>
+                                <TextBlock x:Name="PromptVolumeValue" Text="60%" HorizontalAlignment="Right"
+                                           Foreground="#4C77F0" FontWeight="SemiBold" FontSize="12"/>
+                            </Grid>
+                            <Slider x:Name="PromptVolumeSlider" Minimum="1" Maximum="10" Value="6"
+                                    IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,6,0,0"
+                                    ValueChanged="OnPromptVolumeChanged"/>
+                        </StackPanel>
+                        <Grid x:Name="FindEarbudsPanel" Margin="0,10,0,0" Visibility="Collapsed">
+                            <TextBlock Text="Find my earbuds" Foreground="#E6E8EE" FontSize="12.5" VerticalAlignment="Center"/>
+                            <Button x:Name="FindEarbudsBtn" Content="Ring earbuds" HorizontalAlignment="Right"
+                                    Width="136" Height="32" FontSize="12" Style="{StaticResource Pill}" Margin="0"
+                                    Click="OnToggleFindEarbuds"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Dual Connection Card -->
+                <Border x:Name="DualConnectCard" Style="{StaticResource Card}" Visibility="Collapsed">
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock Text="DUAL CONNECTION" Style="{StaticResource Header}" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="MultiRefreshBtn" Content="⟳" Width="30" Height="28" FontSize="12"
+                                        Margin="0,0,6,0" Style="{StaticResource Pill}" Click="OnRefreshMultiConnect"/>
+                                <ToggleButton x:Name="DualConnectToggle" Style="{StaticResource TogglePill}"
+                                              Click="OnDualConnectToggle"/>
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="Connect to two devices simultaneously" Foreground="#9AA0B0" FontSize="11.5" Margin="2,0,0,4"/>
+                        <StackPanel x:Name="MultiDevicesPanel" Margin="0,4,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Earbud Controls Card (supports both Tap and Pinch models!) -->
                 <Border x:Name="EarbudControlsCard" Style="{StaticResource Card}">
                     <StackPanel>
                         <Grid Margin="0,0,0,10">
                             <TextBlock Text="EARBUD CONTROLS" Style="{StaticResource Header}" VerticalAlignment="Center" Margin="2,0,0,0"/>
-                            <!-- Left / Right Selector Pills -->
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button x:Name="GestureLeftBtn" Content="Left" Width="56" Height="28" FontSize="11"
                                         Style="{StaticResource Pill}" Margin="0,0,4,0" Tag="sel" Click="OnGestureLeftTab"/>
@@ -462,80 +728,141 @@
 
                         <TextBlock Text="WHEN NOT ON A CALL" Foreground="#6A7080" FontSize="10" FontWeight="SemiBold" Margin="2,0,0,6"/>
 
-                        <!-- Single Tap -->
                         <Grid Margin="2,3,2,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Single-tap" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="SingleTapLbl" Text="Single-tap" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
                             <ComboBox x:Name="SingleTapCombo" Grid.Column="1" Height="30" SelectionChanged="OnGestureComboChanged"/>
                         </Grid>
 
-                        <!-- Double Tap -->
                         <Grid Margin="2,3,2,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Double-tap" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="DoubleTapLbl" Text="Double-tap" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
                             <ComboBox x:Name="DoubleTapCombo" Grid.Column="1" Height="30" SelectionChanged="OnGestureComboChanged"/>
                         </Grid>
 
-                        <!-- Triple Tap -->
                         <Grid Margin="2,3,2,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Triple-tap" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="TripleTapLbl" Text="Triple-tap" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
                             <ComboBox x:Name="TripleTapCombo" Grid.Column="1" Height="30" SelectionChanged="OnGestureComboChanged"/>
                         </Grid>
 
-                        <!-- Slide -->
                         <Grid Margin="2,3,2,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Slide" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="SlideLbl" Text="Slide" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
                             <ComboBox x:Name="SlideCombo" Grid.Column="1" Height="30" SelectionChanged="OnGestureComboChanged"/>
                         </Grid>
 
-                        <!-- Touch & Hold -->
                         <Grid Margin="2,3,2,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Touch &amp; hold" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="TouchHoldLbl" Text="Touch &amp; hold" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
                             <ComboBox x:Name="TouchHoldCombo" Grid.Column="1" Height="30" SelectionChanged="OnGestureComboChanged"/>
                         </Grid>
 
                         <TextBlock Text="WHEN ON A CALL" Foreground="#6A7080" FontSize="10" FontWeight="SemiBold" Margin="2,10,0,6"/>
 
-                        <!-- Double Tap Call -->
                         <Grid Margin="2,3,2,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Double-tap" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="CallDoubleLbl" Text="Double-tap" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
                             <ComboBox x:Name="CallDoubleTapCombo" Grid.Column="1" Height="30" SelectionChanged="OnGestureComboChanged"/>
                         </Grid>
 
-                        <!-- Long Touch & Hold Call -->
                         <Grid Margin="2,3,2,3">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="Long touch &amp; hold" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="CallHoldLbl" Text="Long touch &amp; hold" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
                             <ComboBox x:Name="CallTouchHoldCombo" Grid.Column="1" Height="30" SelectionChanged="OnGestureComboChanged"/>
+                        </Grid>
+
+                        <Grid x:Name="CallTripleRow" Margin="2,3,2,3" Visibility="Collapsed">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="CallTripleLbl" Text="Triple pinch" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="CallTripleCombo" Grid.Column="1" Height="30" SelectionChanged="OnGestureComboChanged"/>
                         </Grid>
                     </StackPanel>
                 </Border>
 
+                <!-- Connection Popup Settings Card -->
+                <Border x:Name="PopupSettingsCard" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <TextBlock Text="CONNECTION POPUP" Style="{StaticResource Header}"/>
+
+                        <Grid Margin="2,3,2,3">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Connect popup" Foreground="#E6E8EE" FontSize="12.5" VerticalAlignment="Center"/>
+                            <ToggleButton x:Name="PopupEnabledToggle" Grid.Column="1" Style="{StaticResource TogglePill}" Click="OnPopupSettingsChanged"/>
+                        </Grid>
+
+                        <Grid Margin="2,3,2,3">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Show battery" Foreground="#E6E8EE" FontSize="12.5" VerticalAlignment="Center"/>
+                            <ToggleButton x:Name="PopupBatteryToggle" Grid.Column="1" Style="{StaticResource TogglePill}" Click="OnPopupSettingsChanged"/>
+                        </Grid>
+
+                        <Grid Margin="2,3,2,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Earbud action HUD" Foreground="#E6E8EE" FontSize="12.5" VerticalAlignment="Center"/>
+                            <ToggleButton x:Name="PopupHudToggle" Grid.Column="1" Style="{StaticResource TogglePill}" Click="OnPopupSettingsChanged"/>
+                        </Grid>
+
+                        <Grid Margin="2,3,2,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Popup position" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="PopupPosCombo" Grid.Column="1" Height="30" SelectionChanged="OnPopupPosChanged"/>
+                        </Grid>
+
+                        <TextBlock Text="Theme" Foreground="#9AA0B0" FontSize="11.5" Margin="2,0,0,4"/>
+                        <UniformGrid x:Name="PopupThemesGrid" Columns="4"/>
+
+                        <!-- Custom media controls -->
+                        <StackPanel x:Name="PopupCustomPanel" Margin="2,8,2,0" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Button x:Name="PopupChooseMediaBtn" Content="Choose image, video or HeyMelody .zip…" Height="32" FontSize="11.5"
+                                        Style="{StaticResource Pill}" Margin="0,0,6,0" Click="OnPopupChooseMedia"/>
+                                <Button x:Name="PopupClearMediaBtn" Grid.Column="1" Content="✕" Width="32" Height="32" FontSize="12"
+                                        Style="{StaticResource Pill}" Margin="0" ToolTip="Clear" Click="OnPopupClearMedia"/>
+                            </Grid>
+                            <TextBlock x:Name="PopupMediaFileText" Text="" Foreground="#8A90A0" FontSize="10.5"
+                                       TextTrimming="CharacterEllipsis" Margin="2,4,2,0" Visibility="Collapsed"/>
+                            <Grid Margin="2,6,2,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="72"/><ColumnDefinition Width="*"/><ColumnDefinition Width="34"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="Blur" Foreground="#9AA0B0" FontSize="11.5" VerticalAlignment="Center"/>
+                                <Slider x:Name="PopupBlurSlider" Grid.Column="1" Minimum="0" Maximum="24" Value="0"
+                                        IsSnapToTickEnabled="True" TickFrequency="1" VerticalAlignment="Center"
+                                        ValueChanged="OnPopupBlurChanged"/>
+                                <TextBlock x:Name="PopupBlurValue" Grid.Column="2" Text="0" Foreground="#4C77F0" FontSize="11.5"
+                                           FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Theme Carousel -->
+                        <Grid Margin="2,10,2,3">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="Theme carousel" Foreground="#E6E8EE" FontSize="12.5" VerticalAlignment="Center"/>
+                            <ToggleButton x:Name="PopupCarouselToggle" Grid.Column="1" Style="{StaticResource TogglePill}" Click="OnPopupSettingsChanged"/>
+                        </Grid>
+                        <StackPanel x:Name="PopupCarouselPanel" Margin="2,3,2,0" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="120"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="Rotation" Foreground="#9AA0B0" FontSize="12" VerticalAlignment="Center"/>
+                                <ComboBox x:Name="PopupCarouselFreqCombo" Grid.Column="1" Height="30" SelectionChanged="OnPopupCarouselFreqChanged"/>
+                            </Grid>
+                            <TextBlock x:Name="PopupCarouselHint" Text="Pick at least 2 themes for the carousel"
+                                       Foreground="#D8C24A" FontSize="11" Margin="2,4,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+
+                        <!-- Preview triggers -->
+                        <TextBlock Text="Preview" Foreground="#9AA0B0" FontSize="11.5" Margin="2,10,0,4"/>
+                        <UniformGrid Columns="4">
+                            <Button x:Name="PopupPrevCaseBtn" Content="Case" Height="30" FontSize="11" Style="{StaticResource Pill}" Click="OnPopupPreviewCase"/>
+                            <Button x:Name="PopupPrevLeftBtn" Content="Left" Height="30" FontSize="11" Style="{StaticResource Pill}" Click="OnPopupPreviewLeft"/>
+                            <Button x:Name="PopupPrevRightBtn" Content="Right" Height="30" FontSize="11" Style="{StaticResource Pill}" Click="OnPopupPreviewRight"/>
+                            <Button x:Name="PopupPrevBothBtn" Content="Both" Height="30" FontSize="11" Style="{StaticResource Pill}" Click="OnPopupPreviewBoth"/>
+                        </UniformGrid>
+
+                        <Button x:Name="PopupThemeStoreBtn" Content="Theme store" Height="34" FontSize="12"
+                                Style="{StaticResource Pill}" Tag="sel" Margin="4,8,4,0" Click="OnOpenThemeStore"/>
+                    </StackPanel>
+                </Border>
             </StackPanel>
             </ScrollViewer>
 
