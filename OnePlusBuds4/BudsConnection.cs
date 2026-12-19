@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -7,23 +8,34 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace OnePlusBuds4;
 
-/// <summary>Raw SOCKADDR_BTH endpoint for an RFCOMM channel (mirrors Python's winsock connect).</summary>
+/// <summary>Raw SOCKADDR_BTH endpoint for an RFCOMM channel or Windows SDP service UUID (port 0).</summary>
 internal sealed class BtEndPoint : EndPoint
 {
     private readonly ulong _addr;
+    private readonly Guid _serviceClassId;
     private readonly int _port;
+
     public BtEndPoint(ulong addr, int port) { _addr = addr; _port = port; }
+    public BtEndPoint(ulong addr, Guid serviceClassId) { _addr = addr; _serviceClassId = serviceClassId; _port = 0; }
     public override AddressFamily AddressFamily => (AddressFamily)32; // AF_BTH
 
     public override SocketAddress Serialize()
     {
         var sa = new SocketAddress((AddressFamily)32, 30); // SOCKADDR_BTH = 30 bytes
         for (int i = 0; i < 8; i++) sa[2 + i] = (byte)((_addr >> (8 * i)) & 0xFF); // BTH_ADDR (LE)
-        sa[26] = (byte)(_port & 0xFF);          // port (RFCOMM channel), ULONG LE
+        if (_serviceClassId != Guid.Empty)
+        {
+            byte[] gb = _serviceClassId.ToByteArray(); // Windows GUID byte layout (offset 10..25)
+            for (int i = 0; i < 16; i++) sa[10 + i] = gb[i];
+        }
+        sa[26] = (byte)(_port & 0xFF);          // port (RFCOMM channel, or 0 for SDP), ULONG LE
         sa[27] = (byte)((_port >> 8) & 0xFF);
+        sa[28] = (byte)((_port >> 16) & 0xFF);
+        sa[29] = (byte)((_port >> 24) & 0xFF);
         return sa;
     }
 
@@ -34,15 +46,45 @@ internal sealed class BtEndPoint : EndPoint
         var hex = mac.Replace(":", "").Replace("-", "").Trim();
         return Convert.ToUInt64(hex, 16);
     }
+
+    public static string FormatMac(ulong addr) =>
+        $"{(addr >> 40) & 0xFF:X2}:{(addr >> 32) & 0xFF:X2}:{(addr >> 24) & 0xFF:X2}:{(addr >> 16) & 0xFF:X2}:{(addr >> 8) & 0xFF:X2}:{addr & 0xFF:X2}";
 }
 
 /// <summary>
-/// Persistent RFCOMM connection to OnePlus Buds / OPPO Enco (Bluetooth Classic, channel 15).
-/// Protocol verified against HeyMelody 17.6.5.
+/// Persistent RFCOMM connection to OnePlus Buds / OPPO Enco / realme Buds (Bluetooth Classic).
+/// Resolves the RFCOMM channel via Windows SDP from the model's service UUID with automatic
+/// live-SDP and channel-probe fallback (channel 15 default). Protocol verified against HeyMelody 17.6.5.
 /// </summary>
 public partial class BudsConnection : IDisposable
 {
     public const int CHANNEL = 15;
+
+    private static readonly Guid PlainSppUuid = new("00001101-0000-1000-8000-00805F9B34FB");
+    private static readonly Guid L2capProtocolUuid = new("00000100-0000-1000-8000-00805F9B34FB");
+    private static readonly Guid RfcommProtocolUuid = new("00000003-0000-1000-8000-00805F9B34FB");
+
+    private static readonly Guid[] VendorServiceUuids =
+    {
+        new("0000079A-D102-11E1-9B23-00025B00A5A5"),
+        new("00001107-D102-11E1-9B23-00025B00A5A5"),
+        new("0100079A-D102-11E1-9B23-00025B00A5A5"),
+        new("0200079A-D102-11E1-9B23-00025B00A5A5"),
+        new("0000079C-D102-11E1-9B23-00025B00A5A5"),
+        new("0100079C-D102-11E1-9B23-00025B00A5A5"),
+        new("5ce76944-230f-4694-bad6-a24d3038665c"),
+    };
+
+    private static readonly int[] FallbackProbeChannels =
+        { 7, 16, 14, 6, 8, 9, 10, 12, 13, 1, 2, 3, 4, 5, 11 };
+
+    private readonly record struct ResolvedEndpoint(Guid? ServiceUuid, int Channel);
+    private static readonly ConcurrentDictionary<string, ResolvedEndpoint> _endpointCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Resolved RFCOMM channel when connected via explicit channel / SDP scan (0 when Winsock resolved by UUID).</summary>
+    public int ConnectedChannel { get; private set; }
+    /// <summary>Service UUID used to connect when resolved by UUID or SDP record.</summary>
+    public string? ConnectedServiceUuid { get; private set; }
 
     public static bool IsSupportedName(string name) => ModelCatalog.IsSupportedName(name);
 
@@ -389,26 +431,353 @@ public partial class BudsConnection : IDisposable
     private Thread? _reader;
     private volatile bool _readerRun;
 
-    public void Connect()
+    public void Connect(string? preferredUuid = null)
     {
         lock (_lock)
         {
             StopReader();
             Close();
-            var ep = new BtEndPoint(BtEndPoint.ParseMac(_mac), CHANNEL);
-            _sock = new Socket(AF_BTH, SocketType.Stream, BTHPROTO_RFCOMM);
-            try { _sock.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true); } catch { }
 
-            _sock.Connect(ep);
+            ulong addr = BtEndPoint.ParseMac(_mac);
+            string macKey = BtEndPoint.FormatMac(addr);
+            bool alreadyHandshaked = false;
+            Exception? lastError = null;
+
+            // 0. Fast path: reuse the previously working endpoint for this MAC in this session.
+            if (_endpointCache.TryGetValue(macKey, out var cached))
+            {
+                if (TryOpenBtSocket(addr, cached.ServiceUuid, cached.Channel, timeoutMs: 0, out var sock, out _))
+                {
+                    _sock = sock;
+                    ConnectedChannel = cached.Channel;
+                    ConnectedServiceUuid = cached.ServiceUuid?.ToString("D");
+                }
+                else
+                {
+                    _endpointCache.TryRemove(macKey, out _);
+                }
+            }
+
+            // 1. Native Windows SDP lookup via SOCKADDR_BTH (serviceClassId + port 0).
+            var vendorUuids = BuildVendorUuidList(preferredUuid);
+            bool anyVendorOffered = false;
+            bool hostAppearsOffline = false;
+
+            if (_sock == null)
+            {
+                for (int i = 0; i < vendorUuids.Count; i++)
+                {
+                    var uuid = vendorUuids[i];
+                    if (TryOpenBtSocket(addr, uuid, 0, timeoutMs: 0, out var sock, out var ex))
+                    {
+                        _sock = sock;
+                        ConnectedChannel = 0;
+                        ConnectedServiceUuid = uuid.ToString("D");
+                        _endpointCache[macKey] = new ResolvedEndpoint(uuid, 0);
+                        break;
+                    }
+                    lastError = ex;
+                    int code = ex is SocketException se ? se.ErrorCode : 0;
+                    if (IsSdpServiceMissingError(code))
+                        continue;
+
+                    anyVendorOffered = true;
+                    // If the earbuds aren't connected to Windows at all, fail fast without scanning.
+                    if (i == 0 && IsHostUnreachableError(code) && !IsDeviceConnected(_mac))
+                    {
+                        hostAppearsOffline = true;
+                        break;
+                    }
+                    break;
+                }
+            }
+
+            // 2. Live Windows SDP scan (LUP_FLUSHCACHE) — handles stale Windows SDP cache
+            //    and auto-discovers unknown vendor RFCOMM services on new/unlisted models.
+            var triedChannels = new HashSet<int>();
+            var standardProfileChannels = new HashSet<int>();
+            if (_sock == null && !hostAppearsOffline)
+            {
+                var sdpRecords = QuerySdpRfcommRecords(addr);
+                if (sdpRecords.Count > 0)
+                {
+                    // 2a. Exact match against profile / known HeyMelody vendor UUIDs.
+                    foreach (var uuid in vendorUuids)
+                    {
+                        foreach (var rec in sdpRecords)
+                        {
+                            if (rec.Channel is < 1 or > 30 || !rec.ServiceClasses.Contains(uuid)) continue;
+                            if (!triedChannels.Add(rec.Channel)) continue;
+                            if (TryOpenBtSocket(addr, null, rec.Channel, timeoutMs: 3500, out var sock, out var ex))
+                            {
+                                _sock = sock;
+                                ConnectedChannel = rec.Channel;
+                                ConnectedServiceUuid = uuid.ToString("D");
+                                _endpointCache[macKey] = new ResolvedEndpoint(null, rec.Channel);
+                                break;
+                            }
+                            lastError = ex;
+                        }
+                        if (_sock != null) break;
+                    }
+
+                    // Record standard non-vendor profile channels (HFP/HSP/PBAP/MAP/etc.) so auto-probe skips them.
+                    foreach (var rec in sdpRecords)
+                    {
+                        if (rec.Channel is < 1 or > 30) continue;
+                        bool hasCustom = rec.ServiceClasses.Any(u => !IsBluetoothSigBaseUuid(u));
+                        bool isPlainSpp = rec.ServiceClasses.Contains(PlainSppUuid);
+                        if (!hasCustom && !isPlainSpp)
+                            standardProfileChannels.Add(rec.Channel);
+                    }
+
+                    // 2b. Auto-discovery: unknown custom 128-bit vendor RFCOMM services + Plain SPP fallback.
+                    if (_sock == null)
+                    {
+                        var autoCandidates = new List<(int Channel, Guid? Uuid)>();
+                        foreach (var rec in sdpRecords)
+                        {
+                            if (rec.Channel is < 1 or > 30 || triedChannels.Contains(rec.Channel)) continue;
+                            var custom = rec.ServiceClasses.FirstOrDefault(u => !IsBluetoothSigBaseUuid(u));
+                            if (custom != Guid.Empty)
+                                autoCandidates.Add((rec.Channel, custom));
+                        }
+                        if (!anyVendorOffered)
+                        {
+                            foreach (var rec in sdpRecords)
+                            {
+                                if (rec.Channel is < 1 or > 30 || triedChannels.Contains(rec.Channel)) continue;
+                                if (rec.ServiceClasses.Contains(PlainSppUuid))
+                                    autoCandidates.Add((rec.Channel, PlainSppUuid));
+                            }
+                        }
+                        foreach (var cand in autoCandidates)
+                        {
+                            if (!triedChannels.Add(cand.Channel)) continue;
+                            if (TryProbeHeyMelodyChannel(addr, cand.Channel, timeoutMs: 2500, out var sock, out var ex))
+                            {
+                                _sock = sock;
+                                ConnectedChannel = cand.Channel;
+                                ConnectedServiceUuid = cand.Uuid?.ToString("D");
+                                _endpointCache[macKey] = new ResolvedEndpoint(null, cand.Channel);
+                                alreadyHandshaked = true;
+                                break;
+                            }
+                            if (ex != null) lastError = ex;
+                        }
+                    }
+                }
+                else if (!anyVendorOffered)
+                {
+                    // Plain SPP via Winsock SDP when live SDP returned no records (some realme models).
+                    if (TryOpenBtSocket(addr, PlainSppUuid, 0, timeoutMs: 2500, out var sppSock, out _))
+                    {
+                        if (VerifyHeyMelodyHandshake(sppSock!))
+                        {
+                            _sock = sppSock;
+                            ConnectedChannel = 0;
+                            ConnectedServiceUuid = PlainSppUuid.ToString("D");
+                            _endpointCache[macKey] = new ResolvedEndpoint(PlainSppUuid, 0);
+                            alreadyHandshaked = true;
+                        }
+                        else
+                        {
+                            try { sppSock!.Close(); } catch { }
+                        }
+                    }
+                }
+            }
+
+            // 3. Classic fallback: fixed CHANNEL = 15 (preserves v1.2.0 behavior when SDP is unavailable).
+            if (_sock == null && !hostAppearsOffline && triedChannels.Add(CHANNEL))
+            {
+                if (TryOpenBtSocket(addr, null, CHANNEL, timeoutMs: 0, out var sock, out var ex))
+                {
+                    _sock = sock;
+                    ConnectedChannel = CHANNEL;
+                    ConnectedServiceUuid = null;
+                    _endpointCache[macKey] = new ResolvedEndpoint(null, CHANNEL);
+                }
+                else
+                {
+                    lastError = ex;
+                }
+            }
+
+            // 4. Last-resort channel auto-search when buds ARE connected to Windows but SDP gave no usable record.
+            if (_sock == null && !hostAppearsOffline && IsDeviceConnected(_mac))
+            {
+                foreach (int ch in FallbackProbeChannels)
+                {
+                    if (standardProfileChannels.Contains(ch) || !triedChannels.Add(ch)) continue;
+                    if (TryProbeHeyMelodyChannel(addr, ch, timeoutMs: 1600, out var sock, out var ex))
+                    {
+                        _sock = sock;
+                        ConnectedChannel = ch;
+                        ConnectedServiceUuid = null;
+                        _endpointCache[macKey] = new ResolvedEndpoint(null, ch);
+                        alreadyHandshaked = true;
+                        break;
+                    }
+                    if (ex != null) lastError = ex;
+                }
+            }
+
+            if (_sock == null)
+                throw lastError ?? new SocketException(10064); // WSAEHOSTDOWN
 
             _sock.ReceiveTimeout = 1500;
             _sock.SendTimeout = 2000;
-            WriteRaw(HELLO); Thread.Sleep(700); DrainQuiet();
+            if (!alreadyHandshaked)
+            {
+                WriteRaw(HELLO); Thread.Sleep(700); DrainQuiet();
+            }
+            else
+            {
+                _sock.ReceiveTimeout = 150;
+                Thread.Sleep(150);
+                DrainQuiet();
+                _sock.ReceiveTimeout = 1500;
+            }
             WriteRaw(REGISTER);
         }
         StartSender();
         StartReader();
         Thread.Sleep(600);
+    }
+
+    private static List<Guid> BuildVendorUuidList(string? preferredUuid)
+    {
+        var list = new List<Guid>(VendorServiceUuids.Length + 1);
+        if (!string.IsNullOrWhiteSpace(preferredUuid) && Guid.TryParse(preferredUuid, out var pref) && pref != Guid.Empty)
+            list.Add(pref);
+        foreach (var u in VendorServiceUuids)
+            if (!list.Contains(u)) list.Add(u);
+        return list;
+    }
+
+    private static bool IsSdpServiceMissingError(int wsaError) =>
+        wsaError is 10049 /* WSAEADDRNOTAVAIL */ or 10108 /* WSASERVICE_NOT_FOUND */ or 11001 /* WSAHOST_NOT_FOUND */;
+
+    private static bool IsHostUnreachableError(int wsaError) =>
+        wsaError is 10064 /* WSAEHOSTDOWN */ or 10065 /* WSAEHOSTUNREACH */ or 10060 /* WSAETIMEDOUT */ or 10050 /* WSAENETDOWN */;
+
+    private static bool TryOpenBtSocket(ulong addr, Guid? serviceUuid, int channel, int timeoutMs, out Socket? socket, out Exception? error)
+    {
+        socket = null;
+        error = null;
+        var ep = serviceUuid.HasValue ? new BtEndPoint(addr, serviceUuid.Value) : new BtEndPoint(addr, channel);
+        var s = new Socket(AF_BTH, SocketType.Stream, BTHPROTO_RFCOMM);
+        try { s.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true); } catch { }
+
+        try
+        {
+            if (timeoutMs <= 0)
+            {
+                s.Connect(ep);
+                socket = s;
+                return true;
+            }
+
+            Exception? connectEx = null;
+            using var done = new ManualResetEventSlim(false);
+            var t = new Thread(() =>
+            {
+                try { s.Connect(ep); }
+                catch (Exception ex) { connectEx = ex; }
+                finally { done.Set(); }
+            }) { IsBackground = true, Name = "BtConnect" };
+            t.Start();
+
+            if (!done.Wait(timeoutMs))
+            {
+                try { s.Close(); } catch { }
+                error = new SocketException(10060); // WSAETIMEDOUT
+                return false;
+            }
+            if (connectEx != null)
+            {
+                try { s.Close(); } catch { }
+                error = connectEx;
+                return false;
+            }
+            socket = s;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            try { s.Close(); } catch { }
+            error = ex;
+            return false;
+        }
+    }
+
+    private bool TryProbeHeyMelodyChannel(ulong addr, int channel, int timeoutMs, out Socket? socket, out Exception? error)
+    {
+        socket = null;
+        if (!TryOpenBtSocket(addr, null, channel, timeoutMs, out var s, out error) || s == null)
+            return false;
+        if (VerifyHeyMelodyHandshake(s))
+        {
+            socket = s;
+            return true;
+        }
+        try { s.Close(); } catch { }
+        return false;
+    }
+
+    /// <summary>
+    /// Verifies that an auto-probed RFCOMM channel speaks the 0xAA HeyMelody protocol
+    /// so speculative probing never latches onto an unrelated Bluetooth profile (HFP/HSP/AT).
+    /// </summary>
+    private bool VerifyHeyMelodyHandshake(Socket s)
+    {
+        try
+        {
+            s.ReceiveTimeout = 650;
+            s.SendTimeout = 1200;
+            var assembler = new FrameAssembler();
+            var buf = new byte[1024];
+
+            s.Send(HELLO);
+            PacketSent?.Invoke(HELLO);
+            if (WaitForAaFrame(s, assembler, buf, 750)) return true;
+
+            s.Send(GET_PRODUCT_ID);
+            PacketSent?.Invoke(GET_PRODUCT_ID);
+            return WaitForAaFrame(s, assembler, buf, 600);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool WaitForAaFrame(Socket s, FrameAssembler assembler, byte[] buf, int budgetMs)
+    {
+        long deadline = Environment.TickCount64 + budgetMs;
+        while (Environment.TickCount64 < deadline)
+        {
+            int rem = (int)Math.Max(50L, deadline - Environment.TickCount64);
+            s.ReceiveTimeout = rem;
+            try
+            {
+                int n = s.Receive(buf);
+                if (n <= 0) return false;
+                var frames = assembler.Feed(new ReadOnlySpan<byte>(buf, 0, n));
+                foreach (var f in frames)
+                    if (f.Length >= 9 && f[0] == 0xAA && f[2] == 0x00 && f[3] == 0x00) return true;
+            }
+            catch (SocketException se) when (se.SocketErrorCode == SocketError.TimedOut)
+            {
+                return false;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -1355,6 +1724,242 @@ public partial class BudsConnection : IDisposable
         DetachBlueCaster(sendClose: true);
         try { _sock?.Close(); } catch { }
         _sock = null;
+        ConnectedChannel = 0;
+        ConnectedServiceUuid = null;
+    }
+
+    // ── Windows Live SDP Lookup (WSALookupServiceBeginW) ────────────
+    private sealed record SdpServiceRecord(List<Guid> ServiceClasses, int Channel);
+
+    private const uint NS_BTH = 16;
+    private const uint LUP_RETURN_BLOB = 0x0200;
+    private const uint LUP_FLUSHCACHE = 0x1000;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WSAQUERYSETW
+    {
+        public uint dwSize;
+        public IntPtr lpszServiceInstanceName;
+        public IntPtr lpServiceClassId;
+        public IntPtr lpVersion;
+        public IntPtr lpszComment;
+        public uint dwNameSpace;
+        public IntPtr lpNSProviderId;
+        public IntPtr lpszContext;
+        public uint dwNumberOfProtocols;
+        public IntPtr lpafpProtocols;
+        public IntPtr lpszQueryString;
+        public uint dwNumberOfCsAddrs;
+        public IntPtr lpcsaBuffer;
+        public uint dwOutputFlags;
+        public IntPtr lpBlob;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BLOB
+    {
+        public uint cbSize;
+        public IntPtr pBlobData;
+    }
+
+    [DllImport("ws2_32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int WSALookupServiceBeginW(ref WSAQUERYSETW lpqsRestrictions, uint dwControlFlags, out IntPtr lphLookup);
+
+    [DllImport("ws2_32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int WSALookupServiceNextW(IntPtr hLookup, uint dwControlFlags, ref uint lpdwBufferLength, IntPtr lpqsResults);
+
+    [DllImport("ws2_32.dll", SetLastError = true)]
+    private static extern int WSALookupServiceEnd(IntPtr hLookup);
+
+    /// <summary>
+    /// Queries Bluetooth SDP records from the device (live flush first, then Windows' SDP cache)
+    /// and returns every RFCOMM service record with its service class UUIDs and channel number.
+    /// </summary>
+    private static List<SdpServiceRecord> QuerySdpRfcommRecords(ulong addr)
+    {
+        var live = QuerySdpRfcommRecordsCore(addr, LUP_FLUSHCACHE | LUP_RETURN_BLOB);
+        if (live.Count > 0) return live;
+        return QuerySdpRfcommRecordsCore(addr, LUP_RETURN_BLOB);
+    }
+
+    private static List<SdpServiceRecord> QuerySdpRfcommRecordsCore(ulong addr, uint beginFlags)
+    {
+        var results = new List<SdpServiceRecord>();
+        _ = Socket.OSSupportsIPv4; // ensures Winsock (WSAStartup) is initialized
+        IntPtr guidPtr = IntPtr.Zero;
+        IntPtr ctxPtr = IntPtr.Zero;
+        IntPtr bufPtr = IntPtr.Zero;
+        IntPtr lookup = IntPtr.Zero;
+
+        try
+        {
+            byte[] l2capBytes = L2capProtocolUuid.ToByteArray();
+            guidPtr = Marshal.AllocHGlobal(16);
+            Marshal.Copy(l2capBytes, 0, guidPtr, 16);
+
+            string ctx = $"({BtEndPoint.FormatMac(addr)})";
+            ctxPtr = Marshal.StringToHGlobalUni(ctx);
+
+            var query = new WSAQUERYSETW
+            {
+                dwSize = (uint)Marshal.SizeOf<WSAQUERYSETW>(),
+                dwNameSpace = NS_BTH,
+                lpServiceClassId = guidPtr,
+                lpszContext = ctxPtr,
+            };
+
+            if (WSALookupServiceBeginW(ref query, beginFlags, out lookup) != 0 || lookup == IntPtr.Zero)
+                return results;
+
+            const int BufBytes = 16384;
+            bufPtr = Marshal.AllocHGlobal(BufBytes);
+            while (true)
+            {
+                uint len = BufBytes;
+                int rc = WSALookupServiceNextW(lookup, LUP_RETURN_BLOB, ref len, bufPtr);
+                if (rc != 0) break;
+
+                var qs = Marshal.PtrToStructure<WSAQUERYSETW>(bufPtr);
+                if (qs.lpBlob == IntPtr.Zero) continue;
+                var blob = Marshal.PtrToStructure<BLOB>(qs.lpBlob);
+                if (blob.cbSize == 0 || blob.cbSize > 65536 || blob.pBlobData == IntPtr.Zero) continue;
+
+                var raw = new byte[blob.cbSize];
+                Marshal.Copy(blob.pBlobData, raw, 0, (int)blob.cbSize);
+                ParseSdpBlob(raw, results);
+            }
+        }
+        catch { }
+        finally
+        {
+            if (lookup != IntPtr.Zero) { try { WSALookupServiceEnd(lookup); } catch { } }
+            if (bufPtr != IntPtr.Zero) Marshal.FreeHGlobal(bufPtr);
+            if (ctxPtr != IntPtr.Zero) Marshal.FreeHGlobal(ctxPtr);
+            if (guidPtr != IntPtr.Zero) Marshal.FreeHGlobal(guidPtr);
+        }
+        return results;
+    }
+
+    private sealed class SdpElem
+    {
+        public byte Type; // 1=Uint, 3=Uuid, 6/7=Sequence
+        public ulong UintVal;
+        public Guid UuidVal;
+        public List<SdpElem>? Seq;
+    }
+
+    private static void ParseSdpBlob(byte[] raw, List<SdpServiceRecord> output)
+    {
+        int pos = 0;
+        if (!TryReadSdpElem(raw, ref pos, out var root) || root?.Seq == null) return;
+        if (root.Seq.Count > 0 && root.Seq.All(e => e.Seq != null))
+        {
+            foreach (var rec in root.Seq) ExtractSdpRecord(rec.Seq!, output);
+        }
+        else
+        {
+            ExtractSdpRecord(root.Seq, output);
+        }
+    }
+
+    private static void ExtractSdpRecord(List<SdpElem> attrs, List<SdpServiceRecord> output)
+    {
+        var classes = new List<Guid>();
+        int channel = 0;
+        for (int i = 0; i + 1 < attrs.Count; i += 2)
+        {
+            if (attrs[i].Type != 1) continue;
+            ulong attrId = attrs[i].UintVal;
+            var val = attrs[i + 1];
+            if (attrId == 0x0001 && val.Seq != null) // ServiceClassIDList
+            {
+                foreach (var item in val.Seq)
+                    if (item.Type == 3 && item.UuidVal != Guid.Empty) classes.Add(item.UuidVal);
+            }
+            else if (attrId == 0x0004 && val.Seq != null) // ProtocolDescriptorList
+            {
+                foreach (var proto in val.Seq)
+                {
+                    if (proto.Seq != null && proto.Seq.Count >= 2
+                        && proto.Seq[0].Type == 3 && proto.Seq[0].UuidVal == RfcommProtocolUuid
+                        && proto.Seq[1].Type == 1 && proto.Seq[1].UintVal is >= 1 and <= 30)
+                    {
+                        channel = (int)proto.Seq[1].UintVal;
+                    }
+                }
+            }
+        }
+        if (channel is >= 1 and <= 30)
+            output.Add(new SdpServiceRecord(classes, channel));
+    }
+
+    private static bool TryReadSdpElem(byte[] b, ref int pos, out SdpElem? elem, int depth = 0)
+    {
+        elem = null;
+        if (depth > 8 || pos >= b.Length) return false;
+        byte h = b[pos++];
+        byte ty = (byte)(h >> 3);
+        int sz = h & 7;
+        int len;
+        if (ty == 0) len = 0;
+        else if (sz <= 4) len = 1 << sz;
+        else if (sz == 5) { if (pos >= b.Length) return false; len = b[pos++]; }
+        else if (sz == 6) { if (pos + 2 > b.Length) return false; len = (b[pos] << 8) | b[pos + 1]; pos += 2; }
+        else { if (pos + 4 > b.Length) return false; len = (b[pos] << 24) | (b[pos + 1] << 16) | (b[pos + 2] << 8) | b[pos + 3]; pos += 4; }
+
+        if (len < 0 || pos + len > b.Length) return false;
+        int start = pos;
+        pos += len;
+
+        if (ty == 1 && len is >= 1 and <= 8)
+        {
+            ulong v = 0;
+            for (int i = 0; i < len; i++) v = (v << 8) | b[start + i];
+            elem = new SdpElem { Type = 1, UintVal = v };
+            return true;
+        }
+        if (ty == 3 && len is 2 or 4 or 16)
+        {
+            Guid g;
+            if (len == 2)
+                g = BluetoothSigUuid((uint)((b[start] << 8) | b[start + 1]));
+            else if (len == 4)
+                g = BluetoothSigUuid((uint)((b[start] << 24) | (b[start + 1] << 16) | (b[start + 2] << 8) | b[start + 3]));
+            else
+                g = new Guid(
+                    (b[start] << 24) | (b[start + 1] << 16) | (b[start + 2] << 8) | b[start + 3],
+                    (short)((b[start + 4] << 8) | b[start + 5]),
+                    (short)((b[start + 6] << 8) | b[start + 7]),
+                    b[start + 8], b[start + 9], b[start + 10], b[start + 11],
+                    b[start + 12], b[start + 13], b[start + 14], b[start + 15]);
+            elem = new SdpElem { Type = 3, UuidVal = g };
+            return true;
+        }
+        if (ty is 6 or 7)
+        {
+            var seq = new List<SdpElem>();
+            int inner = start;
+            while (inner < start + len)
+            {
+                if (!TryReadSdpElem(b, ref inner, out var child, depth + 1) || child == null) break;
+                seq.Add(child);
+            }
+            elem = new SdpElem { Type = ty, Seq = seq };
+            return true;
+        }
+        elem = new SdpElem { Type = ty };
+        return true;
+    }
+
+    private static Guid BluetoothSigUuid(uint shortUuid) =>
+        new((int)shortUuid, 0x0000, 0x1000, 0x80, 0x00, 0x00, 0x80, 0x5F, 0x9B, 0x34, 0xFB);
+
+    private static bool IsBluetoothSigBaseUuid(Guid g)
+    {
+        var b = g.ToByteArray();
+        return b[4] == 0x00 && b[5] == 0x00 && b[6] == 0x00 && b[7] == 0x10
+            && b[8] == 0x80 && b[9] == 0x00 && b[10] == 0x00 && b[11] == 0x80
+            && b[12] == 0x5F && b[13] == 0x9B && b[14] == 0x34 && b[15] == 0xFB;
     }
 
     public void Dispose() => Close();

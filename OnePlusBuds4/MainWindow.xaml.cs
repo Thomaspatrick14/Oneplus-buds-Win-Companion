@@ -1108,7 +1108,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                conn.Connect();
+                conn.Connect(profile.Uuid);
                 return;
             }
             catch
@@ -1122,7 +1122,7 @@ public partial class MainWindow : Window
         }
         try
         {
-            conn.Connect();
+            conn.Connect(profile.Uuid);
         }
         catch when (_blueCaster.IsConnected && _blueCaster.SupportsRfcomm && _blueCaster.IsStreamingDevice(mac))
         {
