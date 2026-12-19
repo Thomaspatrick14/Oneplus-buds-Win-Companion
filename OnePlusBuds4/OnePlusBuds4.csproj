@@ -13,17 +13,18 @@
     <RootNamespace>OnePlusBuds4</RootNamespace>
     <Title>OnePlus Buds</Title>
     <Product>OnePlus Buds</Product>
-    <Description>Windows companion controller for OnePlus Buds (Buds 4 &amp; Buds Pro 3)</Description>
+    <Description>Windows companion controller for OnePlus Buds (Buds Pro 4, Buds 4, Buds Pro 3, Nord Buds, OPPO Enco)</Description>
     <Version>1.2.0</Version>
     <AssemblyVersion>1.2.0.0</AssemblyVersion>
     <FileVersion>1.2.0.0</FileVersion>
-    <Authors>Thomaspatrick14</Authors>
+    <Authors>Thomaspatrick14, Tsifrokayf</Authors>
     <RepositoryUrl>https://github.com/Thomaspatrick14/Oneplus-buds-Win-Companion</RepositoryUrl>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="app.ico"/>
     <EmbeddedResource Include="app.ico"/>
+    <Resource Include="Assets\*.png"/>
   </ItemGroup>
 
 </Project>
